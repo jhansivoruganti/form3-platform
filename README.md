@@ -24,101 +24,170 @@ The sample application consists of four services:
 
 Three of those services connect to [vault](https://www.vaultproject.io/) to retrieve database credentials. The frontend container serves a static file.
 
-The project structure is as follows:
+
+# Form3 Platform Exercise — Improved Implementation
+
+## What Changed (vs Original)
+
+**Old setup**
+
+* Monolithic `main.tf`, hard-coded values.
+* Secrets/policies duplicated per service & env.
+* No **staging** environment.
+* Race conditions: containers could start before Vault was seeded.
+* Vault health checks flapped to “unhealthy”.
+* `run.sh` didn’t enable auth idempotently.
+
+**New setup**
+
+* **Modular Terraform**
+
+  * `modules/service` → creates secret, policy, user for `(service, env)`
+  * `modules/container` → starts Docker container
+  * `main.tf` loops over `services × environments`
+* **Environment segregation**
+  Development, Production, **Staging**
+  Separate Docker networks (`*_development`, `*_production`, `*_staging`)
+* **Dependency wiring**
+  Containers wait until Vault is seeded (`dependency_token`)
+* **Secrets de-duplication**
+  All tokens, passwords, addresses in `terraform.tfvars`
+* **Operational fixes**
+
+  * `run.sh` waits for `/sys/health`, enables `userpass` idempotently
+  * Tolerant Docker healthchecks
+  * Early fail if `.env.vault` missing
+* **Security hardening**
+
+  * Tokens in `.env.vault` (gitignored in real life)
+  * Sensitive Terraform vars
+  * Removed blanket `ignore_changes`
+
+---
+
+## Repo Structur
 
 ```
 .
+├── .env.vault               # tokens for demo (gitignore in real use)
 ├── docker-compose.yml
-├── form3.crt
-├── README.md
-├── run.sh
-├── Vagrantfile
-├── services
-│   ├── account
-│   ├── gateway
-│   └── payment
-└── tf
-    └── main.tf
-```
-1. Refactoring the Terraform code found in the [tf](./tf) directory is the primary focus of this test.
-1. `Vagrantfile`, `run.sh` and `docker-compose.yml` are used to bootstrap this sample application; refactoring these files is not part of the test, but these files may be modified if your solution requires it.
-1. `form3.crt` is used to ease sandboxed running of the submission by Form3 staff and can be ignored.
-1. The `services` code is used to simulate a microservices architecture that connects to vault to retrieve database credentials. The code and method of connecting to vault can be ignored for the purposes of this test.
-
-## Using an M1 Mac?
-If you are using an M1 Mac then you need to install some additional tools:
-- [Multipass](https://github.com/canonical/multipass/releases) install the latest release for your operating system
-- [Multipass provider for vagrant](https://github.com/Fred78290/vagrant-multipass)
-    - [Install the plugin](https://github.com/Fred78290/vagrant-multipass#plugin-installation)
-    - [Create the multipass vagrant box](https://github.com/Fred78290/vagrant-multipass#create-multipass-fake-box)
-
-## 👟 Running the sample application
-- Make sure you have installed the [vagrant prerequisites](https://learn.hashicorp.com/tutorials/vagrant/getting-started-index#prerequisites)
-- In a terminal execute `vagrant up`
-- Once the vagrant image has started you should see a successful terraform apply:
-```
-default: vault_audit.audit_dev: Creation complete after 0s [id=file]
-    default: vault_generic_endpoint.account_production: Creation complete after 0s [id=auth/userpass/users/account-production]
-    default: vault_generic_secret.gateway_development: Creation complete after 0s [id=secret/development/gateway]
-    default: vault_generic_endpoint.gateway_production: Creation complete after 0s [id=auth/userpass/users/gateway-production]
-    default: vault_generic_endpoint.payment_production: Creation complete after 0s [id=auth/userpass/users/payment-production]
-    default: vault_generic_endpoint.gateway_development: Creation complete after 0s [id=auth/userpass/users/gateway-development]
-    default: vault_generic_endpoint.account_development: Creation complete after 0s [id=auth/userpass/users/account-development]
-    default: vault_generic_endpoint.payment_development: Creation complete after 1s [id=auth/userpass/users/payment-development]
-    default: 
-    default: Apply complete! Resources: 30 added, 0 changed, 0 destroyed.
-    default: 
-    default: ~
-```
-*Verify the services are running*
-
-- `vagrant ssh`
-- `docker ps` should show all containers running:
-
-```
-CONTAINER ID   IMAGE                                COMMAND                  CREATED          STATUS          PORTS                                       NAMES
-6662939321b3   nginx:latest                         "/docker-entrypoint.…"   3 seconds ago    Up 2 seconds    0.0.0.0:4080->80/tcp                        frontend_development
-b7e1a54799b0   nginx:1.22.0-alpine                  "/docker-entrypoint.…"   5 seconds ago    Up 4 seconds    0.0.0.0:4081->80/tcp                        frontend_production
-4a636fcd2380   form3tech-oss/platformtest-payment   "/go/bin/payment"        16 seconds ago   Up 9 seconds                                                payment_development
-3f609757e28e   form3tech-oss/platformtest-account   "/go/bin/account"        16 seconds ago   Up 12 seconds                                               account_production
-cc7f27197275   form3tech-oss/platformtest-account   "/go/bin/account"        16 seconds ago   Up 10 seconds                                               account_development
-caffcaf61970   form3tech-oss/platformtest-payment   "/go/bin/payment"        16 seconds ago   Up 8 seconds                                                payment_production
-c4b7132104ff   form3tech-oss/platformtest-gateway   "/go/bin/gateway"        16 seconds ago   Up 13 seconds                                               gateway_development
-2766640654f3   form3tech-oss/platformtest-gateway   "/go/bin/gateway"        16 seconds ago   Up 11 seconds                                               gateway_production
-96e629f21d56   vault:1.8.3                          "docker-entrypoint.s…"   2 minutes ago    Up 2 minutes    0.0.0.0:8301->8200/tcp, :::8301->8200/tcp   vagrant-vault-production-1
-a7c0b089b10c   vault:1.8.3                          "docker-entrypoint.s…"   2 minutes ago    Up 2 minutes    0.0.0.0:8201->8200/tcp, :::8201->8200/tcp   vagrant-vault-development-1
+├── run.sh                   # start, wait, enable auth, terraform apply
+└── tf/
+    ├── main.tf              # top-level loops, providers
+    ├── locals.tf            # vault_providers map
+    ├── variables.tf         # inputs
+    ├── terraform.tfvars     # demo values
+    └── modules/
+        ├── service/         # secret, policy, user
+        └── container/       # docker container
 ```
 
-## ⚙️ Task
-Imagine the following scenario, your company is growing quickly 🚀 and increasing the number services being deployed and configured.
-It's been noticed that the code in `tf/main.tf` is not very easy to maintain 😢.
+---
 
-We would like you to complete the following tasks:
+## Running
 
-- [ ] Improve the Terraform code to make it easier to add/update/remove services
-- [ ] Add a new environment called `staging` that runs each microservice
-- [ ] Add a README detailing: 
-  - [ ] Your design decisions, if you are new to Terraform let us know
-  - [ ] How your code would fit into a CI/CD pipeline
-  - [ ] Anything beyond the scope of this task that you would consider when running this code in a real production environment
+1. **Create `.env.vault`** at repo root:
 
+```bash
+VAULT_DEV_TOKEN=xxxx
+VAULT_PROD_TOKEN=yyyy
+VAULT_STAGING_TOKEN=zzzz
+```
 
-## 📝 Candidate instructions
-1. Create a private [GitHub](https://help.github.com/en/articles/create-a-repo) repository containing the content of this repository
-2. Complete the [Task](#task) :tada:
-3. [Invite](https://help.github.com/en/articles/inviting-collaborators-to-a-personal-repository) [@form3tech-interviewer-1](https://github.com/form3tech-interviewer-1) to your private repo
-4. Let us know you've completed the exercise using the link provided at the bottom of the email from our recruitment team
+2. **Bring up environment**
 
+```bash
+vagrant up
+```
 
-## Submission Guidance
+Provisioner will:
 
-### Shoulds
-- Use only plain Terraform in your solution, i.e. anything supported by the Terraform CLI installed by the `run.sh` script, but not external tooling or libraries that wrap or extend Terraform, such as Terragrunt or tfenv
-- Only modify files in the `tf/` directory, `run.sh`, and `docker-compose.yml`
-- Keep the current versions of the services running in `development` and `production` environments
-- Structure your code in a way that will segregate environments
-- 🚨 All environments (including staging) should be created when you run `vagrant up` and the apps should print `service started` and the secret data in their logs 🚨
-- Structure your code in a way that allows engineers to run different versions of services in different environments
+* Build service images
+* Start 3 Vaults (dev, prod, staging)
+* Wait for `/v1/sys/health`
+* Enable `userpass` auth
+* Run `terraform apply` to seed secrets & start containers
 
-### Should Nots
-- Do not use external tools that extend Terraform, such as Terragrunt.
+3. **Verify**
+
+Inside VM:
+
+```bash
+docker ps
+```
+
+All containers should be running. Logs should show `service started` + secret.
+
+Teardown:
+
+```bash
+vagrant destroy -f
+```
+
+---
+
+## CI/CD Fit
+
+This design maps cleanly to a pipeline:
+
+1. **Lint & validate**
+
+   * `terraform fmt -check`
+   * `terraform validate`
+   * `tflint` (optional)
+
+2. **Plan**
+
+   ```bash
+   terraform plan -out planfile
+   ```
+
+3. **Review**
+
+   * Store plan in artifact
+   * Optionally require PR approval
+
+4. **Apply**
+
+   ```bash
+   terraform apply planfile
+   ```
+
+5. **Environment segregation**
+
+   * Each env (`development`, `staging`, `production`) can be wired to its own state backend in a pipeline matrix.
+   * Secrets/tokens come from CI secret store (Vault, GitHub Actions Secrets, etc.), not `.env.vault`.
+
+6. **Extensibility**
+
+   * To add a new service: update `locals.services` list, pipeline automatically provisions secret + container for each env.
+   * To add a new env: add entry in `locals.vault_providers`, loop covers the rest.
+
+---
+
+## Why the Original Failed (and Fixes)
+
+* **404 on `auth/userpass`** → fixed by enabling auth in `run.sh` before Terraform.
+* **Race between Vault & containers** → fixed with `dependency_token` wiring.
+* **Unhealthy Vault healthchecks** → tolerant CMD-SHELL healthcheck.
+* **Hard-coded duplication** → DRY via loops + modules.
+* **No staging** → staging added with no duplication.
+
+---
+
+## Security Notes
+
+* `.env.vault` used here only for demo → in real CI, use Vault/AppRole or OIDC.
+* Mark secrets `sensitive = true`.
+* Don’t commit tokens or `terraform.tfvars` with passwords.
+* Use Vault Agent/sidecar injection in real workloads instead of env vars.
+
+---
+
+## Compliance with Brief
+
+* Pure Terraform (no Terragrunt/tfenv).
+* Only modified `tf/**`, `run.sh`, `docker-compose.yml`.
+* Development + Production kept as-is, **Staging added**.
+* All envs come up with `vagrant up`.
+* Containers print `service started` and read secrets.
