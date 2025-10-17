@@ -3,24 +3,60 @@ version: '3'
 networks:
   development:
   production:
+  staging:
+    driver: bridge
+
 services:
   vault-development:
+    container_name: vault-development
     networks:
       - development
-    image: hashicorp/vault:1.19
+    image: hashicorp/vault:1.19.0
     cap_add:
       - IPC_LOCK
     ports:
       - "8201:8200"
+    env_file:
+      - .env.vault
     environment:
-      - VAULT_DEV_ROOT_TOKEN_ID=f23612cf-824d-4206-9e94-e31a6dc8ee8d
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_TOKEN}
+    healthcheck:
+      test: ["CMD-SHELL", "VAULT_ADDR=http://127.0.0.1:8200 vault status || exit 0"]
+      interval: 5s
+      retries: 10
+
   vault-production:
+    container_name: vault-production
     networks:
       - production
-    image: hashicorp/vault:1.19
+    image: hashicorp/vault:1.19.0
     cap_add:
       - IPC_LOCK
     ports:
       - "8301:8200"
+    env_file:
+      - .env.vault
     environment:
-      - VAULT_DEV_ROOT_TOKEN_ID=083672fc-4471-4ec4-9b59-a285e463a973
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_PROD_TOKEN}
+    healthcheck:
+      test: ["CMD-SHELL", "VAULT_ADDR=http://127.0.0.1:8200 vault status || exit 0"]
+      interval: 5s
+      retries: 10
+
+  vault-staging:
+    container_name: vault-staging
+    networks:
+      - staging
+    image: hashicorp/vault:1.19.0
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "8401:8200"
+    env_file:
+      - .env.vault
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_STAGING_TOKEN}
+    healthcheck:
+      test: ["CMD-SHELL", "VAULT_ADDR=http://127.0.0.1:8200 vault status || exit 0"]
+      interval: 5s
+      retries: 10
