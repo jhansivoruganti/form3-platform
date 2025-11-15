@@ -82,7 +82,6 @@ module "containers" {
   )
 }
 
-# Frontend containers (no Vault dependency)
 module "frontend" {
   for_each = toset(var.environments)
   source   = "./modules/container"
