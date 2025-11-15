@@ -74,7 +74,6 @@ module "containers" {
   vault_username = "${each.value[0]}-${each.value[1]}"
   vault_password = var.vault_passwords["${each.value[0]}-${each.value[1]}"]
 
-  # force ordering: wait for users/policies/secrets to exist
   dependency_token = (
     each.value[1] == "development" ? join(",", module.services_dev[each.value[0]].ready_ids) :
     each.value[1] == "production" ? join(",", module.services_prod[each.value[0]].ready_ids) :
